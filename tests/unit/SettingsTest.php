@@ -34,6 +34,36 @@ class SettingsTest extends TestCase {
 		$this->assertSame( 7, $out['statement_page'] );
 	}
 
+	public function test_fixes_are_off_by_default_and_saved_as_booleans() {
+		$defaults = OATB_Settings::defaults();
+		foreach ( array_keys( OATB_Settings::fixes() ) as $key ) {
+			$this->assertArrayHasKey( $key, $defaults );
+			$this->assertFalse( $defaults[ $key ], $key . ' must be off by default' );
+		}
+		$out = OATB_Settings::sanitize(
+			array(
+				'fix_lang'          => '1',
+				'fix_zoom'          => 'yes',
+				'fix_field_labels'  => '',
+				'fix_control_names' => 0,
+			)
+		);
+		$this->assertTrue( $out['fix_lang'] );
+		$this->assertTrue( $out['fix_zoom'] );
+		$this->assertFalse( $out['fix_field_labels'] );
+		$this->assertFalse( $out['fix_control_names'] );
+	}
+
+	public function test_every_fix_is_described() {
+		foreach ( OATB_Settings::fixes() as $key => $fix ) {
+			$this->assertNotEmpty( $fix['label'], $key );
+			$this->assertNotEmpty( $fix['detail'], $key );
+			$this->assertMatchesRegularExpression( '/^\d\.\d\.\d+$/', $fix['wcag'], $key );
+		}
+		$this->assertSame( OATB_Settings::FIX_KEYS, array_keys( OATB_Settings::fixes() ) );
+		$this->assertSame( OATB_Fixes::KEYS, array_values( array_intersect( OATB_Settings::FIX_KEYS, OATB_Fixes::KEYS ) ) );
+	}
+
 	public function test_hex_colors() {
 		$this->assertSame( '#aabbcc', OATB_Settings::sanitize_hex( '#ABC' ) );
 		$this->assertSame( '#123456', OATB_Settings::sanitize_hex( ' #123456 ' ) );

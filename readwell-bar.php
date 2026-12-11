@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Readwell Bar
  * Plugin URI:        https://github.com/perezamadorluisenrique-gif/open-access-toolbar
- * Description:       A light, private accessibility toolbar for your visitors (text size, spacing, contrast, readable font and more) plus a checker that finds common accessibility problems in your content. No account, no cloud, no tracking.
+ * Description:       Accessibility checker with plain-language WCAG 2.2 results, real fixes you can switch on, a statement generator and an optional visitor toolbar. No account, no cloud, no tracking.
  * Version:           1.0.1
  * Requires at least: 6.5
  * Requires PHP:      7.4
@@ -27,7 +27,11 @@ require_once OATB_DIR . 'includes/class-oatb-settings.php';
 require_once OATB_DIR . 'includes/class-oatb-frontend.php';
 require_once OATB_DIR . 'includes/class-oatb-checker.php';
 require_once OATB_DIR . 'includes/class-oatb-scanner.php';
+require_once OATB_DIR . 'includes/class-oatb-fixes.php';
+require_once OATB_DIR . 'includes/class-oatb-statement.php';
 require_once OATB_DIR . 'includes/class-oatb-admin.php';
+
+register_activation_hook( __FILE__, array( 'OATB_Settings', 'activate' ) );
 
 add_action(
 	'plugins_loaded',
@@ -36,6 +40,7 @@ add_action(
 			( new OATB_Admin() )->register();
 		} else {
 			( new OATB_Frontend() )->register();
+			( new OATB_Fixes() )->register();
 		}
 	}
 );
@@ -49,6 +54,11 @@ add_filter(
 				'<a href="%s">%s</a>',
 				esc_url( admin_url( 'options-general.php?page=' . OATB_Admin::SETTINGS_PAGE ) ),
 				esc_html__( 'Settings', 'readwell-bar' )
+			),
+			sprintf(
+				'<a href="%s">%s</a>',
+				esc_url( admin_url( 'tools.php?page=' . OATB_Admin::CHECK_PAGE ) ),
+				esc_html__( 'Check', 'readwell-bar' )
 			)
 		);
 		return $links;
