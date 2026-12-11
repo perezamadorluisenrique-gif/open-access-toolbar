@@ -2,7 +2,7 @@
 # Runs tests/e2e/smoke.mjs against a throwaway WordPress on SQLite, served by
 # PHP's built-in server. Downloads come from GitHub only (no wordpress.org).
 #
-#   bin/e2e.sh                # WordPress 7.1.3
+#   bin/e2e.sh                # WordPress 7.2
 #   WP_VERSION=6.5 bin/e2e.sh # oldest supported
 #
 # Needs: php (pdo_sqlite), git, curl, node, Playwright with Chromium and axe-core
@@ -10,7 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
-WP_VERSION=${WP_VERSION:-7.1.3}
+WP_VERSION=${WP_VERSION:-7.2}
 CACHE=${E2E_CACHE:-$ROOT/build/e2e-cache}
 SITE=$ROOT/build/e2e-site
 PORT=${E2E_PORT:-8899}
