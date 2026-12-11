@@ -17,4 +17,14 @@
 .oatb-pass .oatb-badge { background: #007017; }
 .oatb-warn .oatb-badge { background: #8a5a00; }
 .oatb-fail .oatb-badge { background: #b32d2e; }
+.oatb-badge.oatb-sev-critical { background: #b32d2e; }
+.oatb-badge.oatb-sev-serious { background: #8a2e00; }
+.oatb-badge.oatb-sev-moderate { background: #50575e; }
+.oatb-issues .oatb-badge { font-size: 11px; padding: 0 6px; }
+.oatb-wcag { display: inline-block; font-size: 12px; }
+.oatb-fixes p { margin: 0 0 12px; }
+.oatb-fix-detail { display: block; margin-left: 24px; }
+.oatb-wrap .oatb-limits { color: #50575e; }
+.oatb-note { max-width: 780px; border-left: 4px solid #8a5a00; background: #fff; padding: 2px 12px; margin: 12px 0; }
+.oatb-wrap h3 { margin-top: 20px; }
 p.oatb-fail { color: #b32d2e; }
