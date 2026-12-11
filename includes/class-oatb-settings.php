@@ -31,6 +31,15 @@ class OATB_Settings {
 	const SIZES = array( 'small', 'medium', 'large' );
 
 	/**
+	 * Setting keys of the fixes the site owner can switch on (see self::fixes()).
+	 *
+	 * Kept untranslated so settings can be read before translations load.
+	 *
+	 * @var string[]
+	 */
+	const FIX_KEYS = array( 'skip_link', 'focus_outline', 'fix_lang', 'fix_zoom', 'fix_field_labels', 'fix_control_names' );
+
+	/**
 	 * Tools the visitor panel can show, keyed by id, with their labels.
 	 *
 	 * Keys are also the names the front-end script and stylesheet use.
@@ -61,15 +70,69 @@ class OATB_Settings {
 	 */
 	public static function defaults() {
 		return array(
-			'enabled'        => true,
-			'position'       => 'bottom-right',
-			'color'          => '#1d4ed8',
-			'size'           => 'medium',
-			'tools'          => array_keys( self::tools() ),
-			'hide_on_mobile' => false,
-			'skip_link'      => false,
-			'focus_outline'  => false,
-			'statement_page' => 0,
+			'enabled'           => true,
+			'position'          => 'bottom-right',
+			'color'             => '#1d4ed8',
+			'size'              => 'medium',
+			'tools'             => array_keys( self::tools() ),
+			'hide_on_mobile'    => false,
+			'skip_link'         => false,
+			'focus_outline'     => false,
+			'fix_lang'          => false,
+			'fix_zoom'          => false,
+			'fix_field_labels'  => false,
+			'fix_control_names' => false,
+			'statement_page'    => 0,
+		);
+	}
+
+	/**
+	 * Settings for a fresh install: the visitor toolbar starts switched off.
+	 *
+	 * Sites that already use the plugin keep the toolbar as they had it; only a
+	 * site with no saved settings gets this on activation.
+	 */
+	public static function activate() {
+		add_option( self::OPTION, array_merge( self::defaults(), array( 'enabled' => false ) ) );
+	}
+
+	/**
+	 * Fixes the site owner can switch on, with their label and what each does.
+	 *
+	 * @return array<string,array{label:string,detail:string,wcag:string}>
+	 */
+	public static function fixes() {
+		return array(
+			'skip_link'         => array(
+				'label'  => __( 'Add a "Skip to content" link if the theme has none', 'readwell-bar' ),
+				'detail' => __( 'Keyboard users can jump past the menu straight to the content. Added only when the page has no skip link of its own.', 'readwell-bar' ),
+				'wcag'   => '2.4.1',
+			),
+			'focus_outline'     => array(
+				'label'  => __( 'Always show a visible outline on the focused link, button or field', 'readwell-bar' ),
+				'detail' => __( 'Keyboard users can see where they are. Some themes hide the outline.', 'readwell-bar' ),
+				'wcag'   => '2.4.7',
+			),
+			'fix_lang'          => array(
+				'label'  => __( 'Add the page language if the theme leaves it out', 'readwell-bar' ),
+				'detail' => __( 'Adds lang="..." to the <html> tag from your site language (Settings > General), so screen readers use the right voice.', 'readwell-bar' ),
+				'wcag'   => '3.1.1',
+			),
+			'fix_zoom'          => array(
+				'label'  => __( 'Let visitors zoom on phones', 'readwell-bar' ),
+				'detail' => __( 'Removes user-scalable=no and a low maximum-scale from the theme\'s viewport tag, so visitors can pinch to zoom.', 'readwell-bar' ),
+				'wcag'   => '1.4.4',
+			),
+			'fix_field_labels'  => array(
+				'label'  => __( 'Name form fields that have no label, from their placeholder', 'readwell-bar' ),
+				'detail' => __( 'A field with no label but with placeholder text (such as "Your email") gets that text as its accessible name. Fields with no placeholder are left as they are: add a real label to them.', 'readwell-bar' ),
+				'wcag'   => '1.3.1',
+			),
+			'fix_control_names' => array(
+				'label'  => __( 'Name icon links and buttons when it is clear what they are', 'readwell-bar' ),
+				'detail' => __( 'A link or button with no text gets a name only when it can be told for sure: email and phone links, links to well-known sites (Facebook, YouTube...) and icons named in the theme\'s code (search, menu, close). Others are left as they are.', 'readwell-bar' ),
+				'wcag'   => '2.4.4',
+			),
 		);
 	}
 
@@ -96,7 +159,7 @@ class OATB_Settings {
 		$input    = is_array( $input ) ? $input : array();
 		$out      = array();
 
-		foreach ( array( 'enabled', 'hide_on_mobile', 'skip_link', 'focus_outline' ) as $key ) {
+		foreach ( array_merge( array( 'enabled', 'hide_on_mobile' ), self::FIX_KEYS ) as $key ) {
 			$out[ $key ] = ! empty( $input[ $key ] );
 		}
 

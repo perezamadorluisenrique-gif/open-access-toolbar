@@ -23,6 +23,7 @@ foreach ( $oatb_sites as $oatb_site ) {
 	}
 	delete_option( 'oatb_settings' );
 	delete_option( 'oatb_check' );
+	delete_option( 'oatb_statement' );
 	if ( $oatb_site ) {
 		restore_current_blog();
 	}

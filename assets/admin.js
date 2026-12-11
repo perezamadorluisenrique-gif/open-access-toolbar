@@ -1,5 +1,5 @@
 /**
- * Readwell Bar: runs the content check in batches and the theme check.
+ * Readwell Bar: runs the content check in batches and the full-page check.
  */
 ( function () {
 	'use strict';
@@ -65,11 +65,12 @@
 
 	var site = document.getElementById( 'oatb-site-check' );
 	var out = document.getElementById( 'oatb-site-results' );
+	var pick = document.getElementById( 'oatb-site-page' );
 	if ( site && out ) {
 		site.addEventListener( 'click', function () {
 			site.disabled = true;
 			out.textContent = data.i18n.checking;
-			post( 'oatb_site_check' ).then( function ( json ) {
+			post( 'oatb_site_check', { page: pick ? pick.value : '0' } ).then( function ( json ) {
 				// The server escapes every value in this HTML.
 				out.innerHTML = json && json.data && json.data.html ? json.data.html : '';
 				if ( ! out.innerHTML ) {

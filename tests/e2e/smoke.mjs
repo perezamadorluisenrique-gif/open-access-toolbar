@@ -6,8 +6,8 @@
 // SHOTS=dir also saves the wordpress.org screenshots there.
 //
 // Covers: the visitor toolbar (keyboard, every tool, persistence, reset, its own
-// axe audit), the settings screen, the content and theme checks, the skip link
-// and focus fixes, and the statement page.
+// axe audit), the settings screen, the content and full-page checks, the skip
+// link, focus and server-side fixes, and the statement generator.
 
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
@@ -68,6 +68,11 @@ const htmlClass = () => page.evaluate( () => document.documentElement.className 
 const probeSize = () => page.evaluate( () => parseFloat( getComputedStyle( document.getElementById( 'probe' ) ).fontSize ) );
 
 // ---------- Visitor toolbar ----------
+// A fresh install starts with the toolbar off; the toolbar tests use the plain defaults (toolbar on).
+check( JSON.parse( wp( 'option get oatb_settings --format=json' ) ).enabled === false, 'fresh install: toolbar off by default' );
+await page.goto( postUrl );
+check( await page.locator( '#oatb-root' ).count() === 0, 'fresh install: no toolbar on the page' );
+wp( 'option delete oatb_settings' );
 await page.goto( postUrl );
 check( await page.locator( '#oatb-root' ).count() === 1, 'toolbar added to the page' );
 const launcher = shadow( '.launcher' );
@@ -219,6 +224,9 @@ for ( const label of [ 'Image without alt text', 'Link with no text', 'Button wi
 }
 check( row.includes( 'cat.jpg' ) && row.includes( 'player.vimeo.com' ), 'issues carry context' );
 check( /6 problems found in 1 item\b/.test( await page.textContent( '.oatb-wrap' ) ), 'summary counts' );
+const summary = await page.$$eval( '.oatb-summary > li', ( lis ) => lis.map( ( li ) => li.textContent.replace( /\s+/g, ' ' ) ) );
+check( summary.length === 6 && /^\s*Critical/.test( summary[ 0 ] ) && /Moderate/.test( summary[ summary.length - 1 ] ), 'summary sorted by severity, most serious first' );
+check( summary.every( ( li ) => /How to fix:/.test( li ) && /WCAG 2\.2: \d\.\d\.\d+/.test( li ) ), 'each summary line has how to fix and its WCAG reference' );
 check( /Last check: 2[3-9] posts and pages/.test( await page.textContent( '.oatb-wrap' ) ), 'every published item counted' );
 
 // Theme check through a real loopback request.
@@ -226,7 +234,8 @@ await page.click( '#oatb-site-check' );
 await page.waitForSelector( '.oatb-site li, p.oatb-fail', { timeout: 30000 } );
 if ( await page.locator( 'p.oatb-fail' ).count() ) console.log( await page.textContent( 'p.oatb-fail' ) );
 const site = await page.$$eval( '.oatb-site li', ( lis ) => lis.map( ( li ) => li.className + ':' + li.textContent ) );
-check( site.length === 4, `theme check reports 4 items (${ site.length })` );
+check( site.length === 5, `full-page check reports 5 page items (${ site.length })` );
+check( await page.locator( '#oatb-site-results a.oatb-wcag[href^="https://www.w3.org/WAI/WCAG22/Understanding/"]' ).count() >= 5, 'page items link their WCAG criterion' );
 check( site.some( ( s ) => s.startsWith( 'oatb-pass' ) && s.includes( 'Page language' ) ), 'theme check: language passes on a default theme' );
 if ( SHOTS ) {
 	await page.setViewportSize( { width: 1280, height: 1400 } );
@@ -294,6 +303,31 @@ wp( `option update oatb_settings '${ JSON.stringify( off ) }' --format=json` );
 const plain = await ( await fetch( postUrl ) ).text();
 check( ! /oatb/.test( plain ), 'everything off: no plugin assets on the page' );
 
+// ---------- Server-side fixes, on a theme that leaves out the language and blocks zoom ----------
+const badTheme = join( WP_PATH, 'wp-content/mu-plugins/bad-theme.php' );
+writeFileSync( badTheme, "<?php add_filter( 'language_attributes', '__return_empty_string' ); add_action( 'wp_head', function () { echo '<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, user-scalable=no\">'; }, 0 );" );
+const iconPost = wpEval( `echo wp_insert_post( array( 'post_status' => 'publish', 'post_title' => 'Icons', 'post_content' => ${ JSON.stringify(
+	'<!-- wp:html --><p><a href="https://www.facebook.com/acme"><i class="fa fa-facebook"></i></a> <input type="email" name="e" placeholder="Your email"></p><!-- /wp:html -->'
+) } ) );` );
+const iconUrl = `${ BASE }/?p=${ iconPost }`;
+let fixedHtml = await ( await fetch( iconUrl ) ).text();
+check( /user-scalable=no/.test( fixedHtml ) && ! /<html[^>]*\slang=/.test( fixedHtml ), 'fixes off: the theme problems stay as they are' );
+wp( `option update oatb_settings '${ JSON.stringify( { ...off, fix_lang: true, fix_zoom: true, fix_field_labels: true, fix_control_names: true } ) }' --format=json` );
+fixedHtml = await ( await fetch( iconUrl ) ).text();
+check( /<html lang="en-US"/.test( fixedHtml ), 'fix: page language added' );
+check( ! /user-scalable=no/.test( fixedHtml ), 'fix: zoom no longer blocked' );
+check( fixedHtml.includes( '<a aria-label="Facebook" href="https://www.facebook.com/acme">' ), 'fix: icon link named from its address' );
+check( fixedHtml.includes( '<input aria-label="Your email" type="email"' ), 'fix: field named from its placeholder' );
+check( ! /toolbar\.js|page\.css/.test( fixedHtml ), 'fix: server-side fixes load no script or stylesheet' );
+await page.goto( iconUrl );
+await page.addScriptTag( { content: axeSource } );
+const fixedAxe = await page.evaluate( async () => {
+	const r = await window.axe.run( document, { runOnly: [ 'html-has-lang', 'meta-viewport', 'link-name', 'label' ], resultTypes: [ 'violations' ] } );
+	return r.violations.map( ( v ) => `${ v.id } (${ v.nodes.map( ( n ) => n.target.join( ' ' ) ).join( ', ' ) })` );
+} );
+check( fixedAxe.length === 0, `axe: no language, zoom, link name or label violations after the fixes${ fixedAxe.length ? ': ' + fixedAxe.join( ', ' ) : '' }` );
+execSync( `rm -f ${ badTheme }` );
+
 // Uninstall cleans up its options.
 wp( 'plugin deactivate readwell-bar' );
 wp( 'plugin uninstall readwell-bar --skip-delete' );
@@ -303,7 +337,7 @@ execSync( `rm -f ${ pluginFile }` );
 check( errors.length === 0, `no JavaScript errors${ errors.length ? ': ' + errors.join( ' | ' ) : '' }` );
 const debugLog = join( WP_PATH, 'debug.log' );
 const log = existsSync( debugLog )
-	? readFileSync( debugLog, 'utf8' ).split( '\n' ).filter( ( l ) => /PHP (Fatal|Parse)/.test( l ) || ( /PHP (Notice|Warning|Deprecated)/.test( l ) && /plugins\/readwell-bar\//.test( l ) ) )
+	? readFileSync( debugLog, 'utf8' ).split( '\n' ).filter( ( l ) => /PHP (Fatal|Parse)/.test( l ) || ( /PHP (Notice|Warning|Deprecated)/.test( l ) && /plugins\/readwell-bar\/|readwell-bar<\/code>/.test( l ) ) )
 	: [];
 check( log.length === 0, `no PHP errors, and no warnings or notices from the plugin${ log.length ? ': ' + log.join( ' | ' ) : '' }` );
 

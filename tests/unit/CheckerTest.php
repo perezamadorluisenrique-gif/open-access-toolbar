@@ -128,10 +128,89 @@ class CheckerTest extends TestCase {
 		$this->assertStringEndsWith( '...', $issues[0]['context'] );
 	}
 
-	public function test_every_type_has_label_and_fix() {
-		foreach ( OATB_Checker::types() as $type ) {
-			$this->assertNotEmpty( $type['label'] );
-			$this->assertNotEmpty( $type['fix'] );
+	public function test_every_type_has_label_why_fix_severity_and_wcag() {
+		$severities = array_keys( OATB_Checker::severities() );
+		foreach ( OATB_Checker::types() as $id => $type ) {
+			$this->assertNotEmpty( $type['label'], $id );
+			$this->assertNotEmpty( $type['why'], $id );
+			$this->assertNotEmpty( $type['fix'], $id );
+			$this->assertContains( $type['severity'], $severities, $id );
+			$this->assertMatchesRegularExpression( '/^\d\.\d\.\d+$/', $type['wcag'], $id );
+			$this->assertContains( $type['level'], array( 'A', 'AA' ), $id );
+			$this->assertStringStartsWith( 'https://www.w3.org/WAI/WCAG22/Understanding/', OATB_Checker::wcag_url( $type ), $id );
 		}
+	}
+
+	public function test_wcag_url_rejects_odd_slugs() {
+		$this->assertSame( '', OATB_Checker::wcag_url( array( 'doc' => '../evil' ) ) );
+		$this->assertSame( '', OATB_Checker::wcag_url( array() ) );
+	}
+
+	public function test_sort_by_severity() {
+		$this->assertSame(
+			array( 'img_alt', 'form_label', 'empty_link', 'heading_skip', 'vague_link' ),
+			OATB_Checker::sort_by_severity( array( 'vague_link', 'heading_skip', 'empty_link', 'form_label', 'img_alt' ) )
+		);
+	}
+
+	public function test_issue_types_filter_adds_a_type() {
+		add_filter(
+			'oatb_issue_types',
+			static function ( $types ) {
+				$types['addon_check'] = array(
+					'label'    => 'Add-on',
+					'fix'      => 'Fix it',
+					'severity' => 'critical',
+				);
+				return $types;
+			}
+		);
+		$this->assertArrayHasKey( 'addon_check', OATB_Checker::types() );
+		$this->assertSame( array( 'addon_check', 'heading_skip' ), OATB_Checker::sort_by_severity( array( 'heading_skip', 'addon_check' ) ) );
+		remove_all_filters( 'oatb_issue_types' );
+	}
+
+	public function test_vague_link_text() {
+		$issues = OATB_Checker::check( '<p>Our prices: <a href="/pricing">Click here!</a></p>' );
+		$this->assertSame( array( array( 'type' => 'vague_link', 'context' => '"click here" /pricing' ) ), $issues );
+		$this->assertSame( array( 'vague_link' ), $this->types( '<a href="/x">Read <em>more</em></a>' ) );
+	}
+
+	public function test_descriptive_or_labelled_links_are_not_vague() {
+		$html = '<a href="/a">Read more<span class="screen-reader-text"> about our prices</span></a>'
+			. '<a href="/b" aria-label="Read more about the team">Read more</a>'
+			. '<a href="/c">Here is our guide to accessible forms</a>';
+		$this->assertSame( array(), $this->types( $html ) );
+	}
+
+	public function test_image_alt_counts_as_link_text() {
+		$this->assertSame( array( 'vague_link' ), $this->types( '<a href="/x"><img src="a.png" alt="More"></a>' ) );
+	}
+
+	public function test_positive_tabindex() {
+		$issues = OATB_Checker::check( '<div tabindex="3" id="promo">x</div><a href="/a" tabindex="0">A</a><span tabindex="-1">y</span>' );
+		$this->assertSame( array( 'positive_tabindex' ), array_column( $issues, 'type' ) );
+		$this->assertSame( 'div tabindex="3" id="promo"', $issues[0]['context'] );
+	}
+
+	public function test_autoplaying_media() {
+		$this->assertSame( array( 'autoplay_media' ), $this->types( '<video src="/v/intro.mp4" autoplay></video>' ) );
+		$this->assertSame( array( 'autoplay_media' ), $this->types( '<audio src="/a.mp3" autoplay></audio>' ) );
+		$this->assertSame( array(), $this->types( '<video src="/v/bg.mp4" autoplay muted loop></video><video src="/v.mp4" controls></video>' ) );
+	}
+
+	public function test_tables_need_header_cells() {
+		$this->assertSame( array( 'table_headers' ), $this->types( '<table class="prices"><tr><td>A</td><td>1</td></tr></table>' ) );
+		$this->assertSame( array(), $this->types( '<table><thead><tr><th>Name</th></tr></thead><tr><td>A</td></tr></table>' ) );
+		$this->assertSame( array(), $this->types( '<table role="presentation"><tr><td>Layout</td></tr></table>' ) );
+	}
+
+	public function test_nested_tables_are_judged_separately() {
+		$html = '<table><tr><th>Outer</th></tr><tr><td><table><tr><td>inner</td></tr></table></td></tr></table>';
+		$this->assertSame( array( 'table_headers' ), $this->types( $html ) );
+	}
+
+	public function test_unclosed_table_is_still_judged() {
+		$this->assertSame( array( 'table_headers' ), $this->types( '<table><tr><td>A' ) );
 	}
 }

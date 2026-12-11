@@ -124,6 +124,15 @@ class OATB_Scanner {
 		}
 		update_option( self::OPTION, $results, false );
 
+		if ( $finished ) {
+			/**
+			 * Fires when a content check has finished and its results are saved.
+			 *
+			 * @param array<string,mixed> $results The stored results (see OATB_Scanner::results()).
+			 */
+			do_action( 'oatb_check_finished', $results );
+		}
+
 		return array(
 			'done'     => $results['done'],
 			'total'    => $results['total'],
@@ -160,17 +169,56 @@ class OATB_Scanner {
 			setup_postdata( $previous );
 		}
 
-		return OATB_Checker::check( $html, 1 );
+		$issues = OATB_Checker::check( $html, 1 );
+
+		/**
+		 * Filters the problems found in one post's rendered content.
+		 *
+		 * Add-ons can add their own findings here (each an array with a `type`
+		 * registered through `oatb_issue_types` and a short `context`).
+		 *
+		 * @param array<int,array{type:string,context:string}> $issues  Problems found.
+		 * @param int                                          $post_id Post ID.
+		 * @param string                                       $html    Rendered content that was checked.
+		 */
+		$filtered = apply_filters( 'oatb_post_issues', $issues, (int) $post_id, $html );
+		return is_array( $filtered ) ? array_values( $filtered ) : $issues;
 	}
 
 	/**
-	 * Fetches the home page and checks things themes control.
+	 * Address of a page the full-page check may load: the home page, or a published,
+	 * publicly viewable post or page of this site.
 	 *
-	 * @return array<int,array{id:string,status:string,label:string,detail:string}>|WP_Error
+	 * @param int $post_id Post ID, or 0 for the home page.
+	 * @return string '' when the post can't be checked.
 	 */
-	public static function site_check() {
+	public static function page_url( $post_id ) {
+		$post_id = (int) $post_id;
+		if ( 0 === $post_id ) {
+			return home_url( '/' );
+		}
+		$post = get_post( $post_id );
+		if ( ! $post || 'publish' !== $post->post_status || '' !== $post->post_password || ! is_post_type_viewable( $post->post_type ) ) {
+			return '';
+		}
+		$url = get_permalink( $post );
+		return is_string( $url ) ? $url : '';
+	}
+
+	/**
+	 * Loads one page of this site as visitors get it and checks it whole: what the
+	 * theme controls (language, zoom, skip link...) and every element on the page.
+	 *
+	 * @param int $post_id Post ID, or 0 for the home page.
+	 * @return array{url:string,checks:array<int,array<string,string>>,issues:array<int,array{type:string,context:string}>}|WP_Error
+	 */
+	public static function site_check( $post_id = 0 ) {
+		$url = self::page_url( $post_id );
+		if ( '' === $url ) {
+			return new WP_Error( 'oatb_page', __( 'That page is not published, or is not public.', 'readwell-bar' ) );
+		}
 		$response = wp_safe_remote_get(
-			home_url( '/' ),
+			$url,
 			array(
 				'timeout'     => 15,
 				'redirection' => 3,
@@ -182,9 +230,24 @@ class OATB_Scanner {
 		$code = (int) wp_remote_retrieve_response_code( $response );
 		if ( $code < 200 || $code >= 300 ) {
 			/* translators: %d: HTTP status code. */
-			return new WP_Error( 'oatb_http', sprintf( __( 'Your home page answered with HTTP status %d.', 'readwell-bar' ), $code ) );
+			return new WP_Error( 'oatb_http', sprintf( __( 'The page answered with HTTP status %d.', 'readwell-bar' ), $code ) );
 		}
-		return self::analyze_page( wp_remote_retrieve_body( $response ) );
+		$html   = wp_remote_retrieve_body( $response );
+		$result = array(
+			'url'    => $url,
+			'checks' => self::analyze_page( $html ),
+			'issues' => OATB_Checker::check( $html, 0 ),
+		);
+
+		/**
+		 * Filters the result of a full-page check.
+		 *
+		 * @param array<string,mixed> $result  `url`, `checks` (page-level checks) and `issues` (problems in the page's elements).
+		 * @param int                 $post_id Post ID checked, 0 for the home page.
+		 * @param string              $html    The page HTML that was checked.
+		 */
+		$filtered = apply_filters( 'oatb_page_check', $result, (int) $post_id, $html );
+		return is_array( $filtered ) ? $filtered : $result;
 	}
 
 	/**
@@ -199,12 +262,25 @@ class OATB_Scanner {
 		$zoom      = true;
 		$skip      = false;
 		$main      = false;
+		$title     = '';
+		$in_body   = false;
 		$links     = 0;
-		$skip_tags = array( 'A', 'HTML', 'META', 'MAIN' );
+		$skip_tags = array( 'A', 'HTML', 'META', 'MAIN', 'TITLE', 'BODY' );
 
 		while ( $p->next_tag() ) {
 			$tag = $p->get_tag();
 			if ( ! in_array( $tag, $skip_tags, true ) && 'main' !== $p->get_attribute( 'role' ) ) {
+				continue;
+			}
+			if ( 'BODY' === $tag ) {
+				$in_body = true;
+				continue;
+			}
+			if ( 'TITLE' === $tag ) {
+				// The document title is in the head; an SVG <title> in the body is not it.
+				if ( ! $in_body && '' === $title ) {
+					$title = trim( preg_replace( '/\s+/', ' ', $p->get_modifiable_text() ) );
+				}
 				continue;
 			}
 			if ( 'HTML' === $tag && null === $lang ) {
@@ -224,7 +300,7 @@ class OATB_Scanner {
 			}
 		}
 
-		return array(
+		$checks = array(
 			array(
 				'id'     => 'lang',
 				'status' => $lang ? 'pass' : 'fail',
@@ -242,13 +318,76 @@ class OATB_Scanner {
 				'id'     => 'skip',
 				'status' => $skip ? 'pass' : 'warn',
 				'label'  => __( 'Skip link', 'readwell-bar' ),
-				'detail' => $skip ? __( 'One of the first links jumps to a section of the page.', 'readwell-bar' ) : __( 'No "skip to content" link found near the top of the page. You can turn on the skip link in the toolbar settings.', 'readwell-bar' ),
+				'detail' => $skip ? __( 'One of the first links jumps to a section of the page.', 'readwell-bar' ) : __( 'No "skip to content" link found near the top of the page. Readwell Bar can add one for you (Settings > Accessibility).', 'readwell-bar' ),
 			),
 			array(
 				'id'     => 'main',
 				'status' => $main ? 'pass' : 'warn',
 				'label'  => __( 'Main content landmark', 'readwell-bar' ),
 				'detail' => $main ? __( 'The page marks its main content with <main>.', 'readwell-bar' ) : __( 'No <main> element found, so screen reader users cannot jump straight to the content.', 'readwell-bar' ),
+			),
+			array(
+				'id'     => 'title',
+				'status' => '' !== $title ? 'pass' : 'fail',
+				'label'  => __( 'Page title', 'readwell-bar' ),
+				/* translators: %s: the page title. */
+				'detail' => '' !== $title ? sprintf( __( 'The page is titled "%s".', 'readwell-bar' ), $title ) : __( 'The page has no <title>, so visitors cannot tell browser tabs apart and screen readers announce no page name. Your theme should declare title-tag support.', 'readwell-bar' ),
+			),
+		);
+
+		$meta = self::page_check_meta();
+		foreach ( $checks as $i => $check ) {
+			$checks[ $i ] = array_merge( $check, $meta[ $check['id'] ] );
+		}
+		return $checks;
+	}
+
+	/**
+	 * WCAG reference, severity and the plugin fix (setting key) for each page-level check.
+	 *
+	 * @return array<string,array{severity:string,wcag:string,wcag_name:string,level:string,doc:string,fix_setting:string}>
+	 */
+	public static function page_check_meta() {
+		return array(
+			'lang'  => array(
+				'severity'    => 'serious',
+				'wcag'        => '3.1.1',
+				'wcag_name'   => 'Language of Page',
+				'level'       => 'A',
+				'doc'         => 'language-of-page',
+				'fix_setting' => 'fix_lang',
+			),
+			'zoom'  => array(
+				'severity'    => 'critical',
+				'wcag'        => '1.4.4',
+				'wcag_name'   => 'Resize Text',
+				'level'       => 'AA',
+				'doc'         => 'resize-text',
+				'fix_setting' => 'fix_zoom',
+			),
+			'skip'  => array(
+				'severity'    => 'moderate',
+				'wcag'        => '2.4.1',
+				'wcag_name'   => 'Bypass Blocks',
+				'level'       => 'A',
+				'doc'         => 'bypass-blocks',
+				'fix_setting' => 'skip_link',
+			),
+			'main'  => array(
+				'severity'    => 'moderate',
+				'wcag'        => '1.3.1',
+				'wcag_name'   => 'Info and Relationships',
+				'level'       => 'A',
+				'doc'         => 'info-and-relationships',
+				'fix_setting' => '',
+			),
+			'title' => array(
+				'severity'    => 'serious',
+				'wcag'        => '2.4.2',
+				'wcag_name'   => 'Page Titled',
+				'level'       => 'A',
+				'doc'         => 'page-titled',
+				'fix_setting' => '',
 			),
 		);
 	}
