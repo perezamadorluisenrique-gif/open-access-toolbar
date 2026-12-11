@@ -4,7 +4,7 @@ Tags: accessibility, accessibility checker, wcag, a11y, accessibility statement
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.0.1
+Stable tag: 1.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -153,7 +153,7 @@ The results link to the W3C's public "Understanding WCAG 2.2" pages (w3.org). Th
 
 == Changelog ==
 
-= Unreleased =
+= 1.1.0 =
 * The Accessibility Check now shows how serious each problem is, why it matters and its WCAG 2.2 reference, sorted by severity.
 * New content checks: link text that does not say where it goes, video or audio that plays sound on its own, tables without header cells, and tabindex above 0.
 * The theme check is now a full-page check of any page you choose: page language, zoom, skip link, main landmark, page title, and every element on the page.
@@ -172,6 +172,9 @@ The results link to the W3C's public "Understanding WCAG 2.2" pages (w3.org). Th
 * First release: visitor toolbar with 12 tools, Accessibility Check for content and theme, skip link and focus outline fixes, accessibility statement draft.
 
 == Upgrade Notice ==
+
+= 1.1.0 =
+Accessibility Check with severity and WCAG references, new opt-in fixes and a statement generator. The visitor toolbar is now optional (kept on for existing sites).
 
 = 1.0.1 =
 The problem total in Accessibility Check is now accurate for items with many problems.

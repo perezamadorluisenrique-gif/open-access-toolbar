@@ -3,7 +3,7 @@
  * Plugin Name:       Readwell Bar
  * Plugin URI:        https://github.com/perezamadorluisenrique-gif/open-access-toolbar
  * Description:       Accessibility checker with plain-language WCAG 2.2 results, real fixes you can switch on, a statement generator and an optional visitor toolbar. No account, no cloud, no tracking.
- * Version:           1.0.1
+ * Version:           1.1.0
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Author:            Enrique
@@ -18,7 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'OATB_VERSION', '1.0.1' );
+define( 'OATB_VERSION', '1.1.0' );
 define( 'OATB_FILE', __FILE__ );
 define( 'OATB_DIR', plugin_dir_path( __FILE__ ) );
 define( 'OATB_URL', plugin_dir_url( __FILE__ ) );
